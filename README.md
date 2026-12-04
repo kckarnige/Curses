@@ -1,6 +1,6 @@
 ![appicon](./src-tauri/icon.png)
 # Curses Cursor Manager
- Made out of necessity, boredom, and "Why in curses doesn't this already exist?".
+Made out of necessity, boredom, and because why in curses doesn't something like this exist?
 
 ## Why use this when MouseX exists?
 - MouseX uses it's own rendering engine for it's cursor, which is great for the features they provide, but most cursors available for download don't really use them. On top of that, most cursors are just ports of cursors made for native Windows, which sort-of defeats the whole purpose of buying the software to begin with, unless you're _IMMEASURABLY_ lazy and want to just hit "Subscribe" and forget about it, which is understandable.

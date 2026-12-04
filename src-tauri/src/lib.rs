@@ -42,9 +42,10 @@ fn apply_cursor_theme(
 
     let theme_dir = app
         .path()
-        .app_data_dir()
+        .document_dir()
         .map_err(|e| e.to_string())?
-        .join("cursors")
+        .join("Curses Cursor Manager")
+        .join("Cursors")
         .join(&theme)
         .canonicalize()
         .map_err(|e| e.to_string())?;
@@ -110,107 +111,118 @@ fn read_cursor_inf(path: String) -> Result<HashMap<String, String>, String> {
 
     let mut strings = HashMap::new();
     let mut cursors = HashMap::new();
+    let mut section = String::new();
 
-    // Pass 1: collect all variables from [Strings].
-    let mut section = "";
-
+    // Pass 1: collect variables from [Strings].
     for raw_line in text.lines() {
-        let line = raw_line.trim();
+        let line = strip_inf_comment(raw_line).trim();
 
-        if line.is_empty() || line.starts_with(';') {
+        if line.is_empty() {
             continue;
         }
 
         if line.starts_with('[') && line.ends_with(']') {
-            section = &line[1..line.len() - 1];
+            section = line[1..line.len() - 1].trim().to_string();
             continue;
         }
 
         if section.eq_ignore_ascii_case("Strings") {
             if let Some((key, value)) = line.split_once('=') {
-                strings.insert(
-                    key.trim().to_ascii_lowercase(),
-                    value.trim().trim_matches('"').to_string(),
-                );
+                let key = key.trim().to_ascii_lowercase();
+                let value = value.trim().trim_matches('"').replace("\"\"", "\"");
+
+                strings.insert(key, value);
             }
         }
     }
 
-    // Pass 2: support both common cursor INF formats.
-    section = "";
+    // Standard Windows cursor scheme ordering.
+    const ROLES: [&str; 17] = [
+        "Arrow",
+        "Help",
+        "AppStarting",
+        "Wait",
+        "Crosshair",
+        "IBeam",
+        "NWPen",
+        "No",
+        "SizeNS",
+        "SizeWE",
+        "SizeNWSE",
+        "SizeNESW",
+        "SizeAll",
+        "UpArrow",
+        "Hand",
+        "Person",
+        "Pin",
+    ];
+
+    // Pass 2: read registry entries from supported INF layouts.
+    section.clear();
 
     for raw_line in text.lines() {
-        let line = raw_line.trim();
+        let line = strip_inf_comment(raw_line).trim();
 
-        if line.is_empty() || line.starts_with(';') {
+        if line.is_empty() {
             continue;
         }
 
         if line.starts_with('[') && line.ends_with(']') {
-            section = &line[1..line.len() - 1];
+            section = line[1..line.len() - 1].trim().to_string();
             continue;
         }
 
-        // Format 1:
-        //
-        // [Wreg]
-        // HKCU,"Control Panel\Cursors",Arrow,...,"%pointer%"
-        if section.eq_ignore_ascii_case("Wreg") {
-            let parts: Vec<&str> = line.split(',').collect();
+        let is_wreg = section.eq_ignore_ascii_case("Wreg");
+        let is_scheme_reg = section.eq_ignore_ascii_case("Scheme.Reg");
 
-            if parts.len() < 5 {
-                continue;
-            }
-
-            let role = parts[2].trim().trim_matches('"');
-
-            let value = parts[4].trim().trim_matches('"');
-
-            if role.is_empty() {
-                continue;
-            }
-
-            if let Some(filename) = resolve_cursor_filename(value, &strings) {
-                cursors.insert(role.to_string(), filename);
-            }
+        if !is_wreg && !is_scheme_reg {
+            continue;
         }
 
-        // Format 2:
+        let fields = parse_inf_csv_fields(line);
+
+        // A registry entry normally has:
+        // HKCU, subkey, value name, flags, value
+        if fields.len() < 5 {
+            continue;
+        }
+
+        let subkey = fields[1].trim();
+        let value_name = fields[2].trim();
+        let value = fields[4].trim();
+
+        // Layout 1:
+        //
+        // [Wreg]
+        // HKCU,"Control Panel\Cursors","Arrow",0x00000000,"%pointer%"
+        //
+        // Layout 2:
         //
         // [Scheme.Reg]
-        // HKCU,"Control Panel\Cursors\Schemes",...
+        // HKCU,"Control Panel\Cursors","Arrow",,"%pointer%"
         //
-        // The cursor roles are stored as one ordered comma-separated list.
-        if section.eq_ignore_ascii_case("Scheme.Reg")
-            && line.contains(r"Control Panel\Cursors\Schemes")
-        {
-            let Some((_, scheme)) = line.split_once(",,") else {
-                continue;
-            };
-
-            let scheme = scheme.trim().trim_matches('"');
-
-            const ROLES: [&str; 15] = [
-                "Arrow",
-                "Help",
-                "AppStarting",
-                "Wait",
-                "Crosshair",
-                "IBeam",
-                "NWPen",
-                "No",
-                "SizeNS",
-                "SizeWE",
-                "SizeNWSE",
-                "SizeNESW",
-                "SizeAll",
-                "UpArrow",
-                "Hand",
-            ];
-
-            for (role, value) in ROLES.iter().zip(scheme.split(',')) {
+        // Both layouts can contain individual role mappings.
+        if subkey.eq_ignore_ascii_case(r"Control Panel\Cursors") {
+            if let Some(role) = canonical_cursor_role(value_name) {
                 if let Some(filename) = resolve_cursor_filename(value, &strings) {
-                    // Don't overwrite a more explicit Wreg entry.
+                    // Explicit role mappings take priority over scheme lists.
+                    cursors.insert(role.to_string(), filename);
+                }
+            }
+
+            continue;
+        }
+
+        // Layout 3:
+        //
+        // [Scheme.Reg]
+        // HKCU,"Control Panel\Cursors\Schemes","Scheme Name",,"%pointer%,%help%,..."
+        //
+        // The value contains a comma-separated list following ROLES order.
+        if is_scheme_reg && subkey.eq_ignore_ascii_case(r"Control Panel\Cursors\Schemes") {
+            for (role, value) in ROLES.iter().zip(value.split(',')) {
+                if let Some(filename) = resolve_cursor_filename(value, &strings) {
+                    // Don't overwrite an explicit individual role mapping.
                     cursors.entry((*role).to_string()).or_insert(filename);
                 }
             }
@@ -222,42 +234,32 @@ fn read_cursor_inf(path: String) -> Result<HashMap<String, String>, String> {
 
 #[tauri::command]
 fn list_cursor_themes(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    // Canonical filename -> Windows cursor role
-    const CURSOR_NAMES: &[(&str, &str)] = &[
-        ("arrow", "Arrow"),
-        ("help", "Help"),
-        ("appstarting", "AppStarting"),
-        ("wait", "Wait"),
-        ("crosshair", "Crosshair"),
-        ("ibeam", "IBeam"),
-        ("nwpen", "NWPen"),
-        ("no", "No"),
-        ("sizens", "SizeNS"),
-        ("sizewe", "SizeWE"),
-        ("sizenwse", "SizeNWSE"),
-        ("sizenesw", "SizeNESW"),
-        ("sizeall", "SizeAll"),
-        ("uparrow", "UpArrow"),
-        ("hand", "Hand"),
-        ("person", "Person"),
-        ("pin", "Pin"),
-    ];
-
     let cursor_dir = app
         .path()
-        .app_data_dir()
+        .document_dir()
         .map_err(|e| e.to_string())?
-        .join("cursors");
+        .join("Curses Cursor Manager")
+        .join("Cursors");
 
     fs::create_dir_all(&cursor_dir).map_err(|e| e.to_string())?;
 
     let packcache_dir = app
         .path()
-        .app_data_dir()
+        .document_dir()
         .map_err(|e| e.to_string())?
-        .join("cursepack-cache");
+        .join("Curses Cursor Manager")
+        .join("Cache");
 
     fs::create_dir_all(&packcache_dir).map_err(|e| e.to_string())?;
+
+    let export_dir = app
+        .path()
+        .document_dir()
+        .map_err(|e| e.to_string())?
+        .join("Curses Cursor Manager")
+        .join("Exported");
+
+    fs::create_dir_all(&export_dir).map_err(|e| e.to_string())?;
 
     // --------------------------------
     // Find .cursepack files
@@ -483,31 +485,148 @@ fn get_accent_palette() -> Result<Vec<String>, String> {
     }
 }
 
-fn resolve_cursor_filename(value: &str, strings: &HashMap<String, String>) -> Option<String> {
-    let value = value.trim().trim_matches('"');
+// Remove INF comments without treating semicolons inside quotes as comments.
+fn strip_inf_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut chars = line.char_indices().peekable();
 
-    // First check whether the value already ends in a literal
-    // .cur or .ani filename.
-    if let Some(filename) = value.rsplit(['\\', '/']).next() {
-        let lower = filename.to_ascii_lowercase();
-
-        if lower.ends_with(".cur") || lower.ends_with(".ani") {
-            return Some(filename.to_string());
-        }
-    }
-
-    // Otherwise try resolving a %variable%, e.g. %pointer%.
-    if let Some(end) = value.rfind('%') {
-        if let Some(start) = value[..end].rfind('%') {
-            let key = value[start + 1..end].to_ascii_lowercase();
-
-            if let Some(filename) = strings.get(&key) {
-                return Some(filename.clone());
+    while let Some((index, ch)) = chars.next() {
+        match ch {
+            '"' => {
+                if in_quotes && chars.peek().is_some_and(|(_, next)| *next == '"') {
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
             }
+            ';' if !in_quotes => return &line[..index],
+            _ => {}
         }
     }
 
-    None
+    line
+}
+
+// Parse comma-separated INF fields while respecting quoted values.
+fn parse_inf_csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => {
+                if in_quotes && chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            ',' if !in_quotes => {
+                fields.push(field.trim().to_string());
+                field.clear();
+            }
+            _ => field.push(ch),
+        }
+    }
+
+    fields.push(field.trim().to_string());
+    fields
+}
+
+// Normalize cursor role names so INF capitalization doesn't matter.
+fn canonical_cursor_role(role: &str) -> Option<&'static str> {
+    const ROLES: &[&str] = &[
+        "Arrow",
+        "Help",
+        "AppStarting",
+        "Wait",
+        "Crosshair",
+        "IBeam",
+        "NWPen",
+        "No",
+        "SizeNS",
+        "SizeWE",
+        "SizeNWSE",
+        "SizeNESW",
+        "SizeAll",
+        "UpArrow",
+        "Hand",
+        "Person",
+        "Pin",
+    ];
+
+    ROLES
+        .iter()
+        .copied()
+        .find(|candidate| candidate.eq_ignore_ascii_case(role.trim()))
+}
+
+// Resolve literal filenames and %variable% references from [Strings].
+fn resolve_cursor_filename(value: &str, strings: &HashMap<String, String>) -> Option<String> {
+    let mut resolved = value.trim().trim_matches('"').to_string();
+
+    // Resolve known variables. Repeat to support variables that reference
+    // other variables, while avoiding infinite substitution loops.
+    for _ in 0..16 {
+        let mut output = String::new();
+        let mut changed = false;
+        let mut chars = resolved.char_indices().peekable();
+
+        while let Some((index, ch)) = chars.next() {
+            if ch != '%' {
+                output.push(ch);
+                continue;
+            }
+
+            let start = index + ch.len_utf8();
+
+            if let Some(relative_end) = resolved[start..].find('%') {
+                let end = start + relative_end;
+                let key = resolved[start..end].to_ascii_lowercase();
+
+                if let Some(replacement) = strings.get(&key) {
+                    output.push_str(replacement);
+                    changed = true;
+
+                    // Skip the closing '%' on the next iteration.
+                    while let Some((next_index, _)) = chars.peek() {
+                        if *next_index > end {
+                            break;
+                        }
+                        chars.next();
+                    }
+
+                    continue;
+                }
+            }
+
+            output.push('%');
+        }
+
+        resolved = output;
+
+        if !changed {
+            break;
+        }
+    }
+
+    // Extract the filename from a path, if present.
+    let filename = resolved
+        .trim()
+        .trim_matches('"')
+        .rsplit(['\\', '/'])
+        .next()?;
+
+    let lower = filename.to_ascii_lowercase();
+
+    if lower.ends_with(".cur") || lower.ends_with(".ani") {
+        Some(filename.to_string())
+    } else {
+        None
+    }
 }
 
 // Convert CUR -> PNG or ANI -> APNG for WebView previews.
@@ -616,7 +735,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             // create_dir_all also creates the parent app-data directory.
-            let cursor_dir = app.path().app_data_dir()?.join("cursors");
+            let cursor_dir = app.path().document_dir()?.join("Curses Cursor Manager").join("Cursors");
             fs::create_dir_all(&cursor_dir)?;
 
             println!("Cursor folder: {}", cursor_dir.display());

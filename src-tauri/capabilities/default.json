@@ -10,9 +10,7 @@
     {
       "identifier": "opener:allow-open-path",
       "allow": [
-        {
-          "path": "$APPDATA/**/*"
-        }
+        { "path": "$DOCUMENT/**/*" }
       ]
     },
     {
@@ -29,11 +27,36 @@
     "store:default",
     "process:allow-restart",
     "process:default",
+    "shell:allow-open",
+    {
+      "identifier": "fs:allow-watch",
+      "allow": [
+        {
+          "path": "$DOCUMENT/Curses Cursor Manager/Cursors/"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        {
+          "path": "$DOCUMENT/Curses Cursor Manager/Cursors/**/*"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [
+        {
+          "path": "$DOCUMENT/Curses Cursor Manager/Cursors/**/*"
+        }
+      ]
+    },
     {
       "identifier": "fs:allow-read-text-file",
       "allow": [
         {
-          "path": "$APPDATA/cursors/**"
+          "path": "$DOCUMENT/Curses Cursor Manager/Cursors/**"
         }
       ]
     }

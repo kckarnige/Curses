@@ -1,4 +1,4 @@
-use cursepack::{decode_theme, encode_theme, inspect, ThemeInfo};
+use cursepack::{decode_theme, encode_theme, inspect};
 use std::path::PathBuf;
 
 #[tauri::command]
@@ -8,10 +8,10 @@ pub fn inspect_cursepack(path: String) -> Result<cursepack::Metadata, String> {
 
 #[tauri::command]
 pub fn decode_cursepack(
-    path: String,
-    output_dir: String,
+    input: String,
+    output: String,
 ) -> Result<Vec<String>, String> {
-    decode_theme(path, output_dir)
+    decode_theme(input, output)
         .map(|files| {
             files.into_iter()
                 .map(|file| file.to_string_lossy().into_owned())
@@ -22,28 +22,12 @@ pub fn decode_cursepack(
 
 #[tauri::command]
 pub fn encode_cursepack(
-    input_dir: String,
-    output_file: String,
-    name: String,
-    author: String,
-    author_url: String,
-    theme_url: String,
-    description: String,
-    license: String,
+    input: String,
+    output: String,
 ) -> Result<cursepack::Metadata, String> {
-    let info = ThemeInfo {
-        name,
-        author,
-        author_url,
-        theme_url,
-        description,
-        license,
-    };
-
     encode_theme(
-        PathBuf::from(input_dir),
-        PathBuf::from(output_file),
-        info,
+        PathBuf::from(input),
+        PathBuf::from(output)
     )
     .map_err(|e| e.to_string())
 }

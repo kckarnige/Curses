@@ -20,7 +20,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 cursepack = { path = "../cursepack-rust" }
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
+tauri-plugin-opener = "2.7.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 window-vibrancy = "0.8.0"
@@ -32,7 +32,7 @@ windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging", "UI_
 tauri-plugin-store = "2"
 zip = "8.6.0"
 tauri-plugin-process = "2"
-tauri-plugin-fs = "2.7.1"
+tauri-plugin-fs = { version = "2.7.1", features = ["watch"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

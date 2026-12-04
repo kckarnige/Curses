@@ -17,8 +17,28 @@ body {
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   background: transparent;
   user-select: none;
+  color-scheme: dark;
+
+  a[href] {
+    position: relative;
+    display: inline-block;
+    color: var(--accent-brightest);
+    text-decoration: none;
+    &:after {
+      position: absolute;
+      content: " ";
+      color: transparent;
+      background: rgba(255, 255, 255, 1);
+    }
+  }
+
+  &:-webkit-scrollbar-thumb {
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
 
   @media (prefers-color-scheme: light) {
+    color-scheme: light;
     color: black
   }
 
@@ -113,16 +133,26 @@ body {
         display: block;
         float: right;
         right: 50%;
-        transform:translateX(50%);
+        transform: translateX(50%);
         padding: 0 6px;
         outline: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 6px;
+        border-radius: 1px;
         width: 70%;
         background: rgba(255, 255, 255, 0.05);
         transition: 0.2s ease-in-out;
 
         @media (prefers-color-scheme: light) {
           background: rgba(0, 0, 0, 0.05);
+        }
+
+        &:nth-of-type(1) {
+          border-top-left-radius: 6px;
+          border-top-right-radius: 6px;
+        }
+
+        &:nth-last-of-type(1) {
+          border-bottom-left-radius: 6px;
+          border-bottom-right-radius: 6px;
         }
 
         &:hover {
@@ -153,13 +183,32 @@ body {
           width: 100%;
           height: 64px;
 
+          &:has(a#curCred) {
+            p#curName {
+              padding-top: 1px !important;
+            }
+          }
+
           p#curName {
             display: block;
             margin: 0;
             text-align: center;
-            padding-top: 12px;
+            padding-top: 8px;
             font-size: 16px;
             height: fit-content;
+          }
+
+          a#curCred {
+            display: block;
+            margin: 0;
+            text-align: center;
+            font-size: 12px;
+            height: fit-content;
+            opacity: 0.5;
+
+            &[href] {
+              pointer-events: all;
+            }
           }
 
           div#curPreviews {
@@ -169,6 +218,7 @@ body {
             margin: 2px;
 
             img.cursor-preview {
+              border-bottom: 1px solid rgba(255, 255, 255, 0.2);
               width: 32px
             }
           }
@@ -198,7 +248,7 @@ body {
           text-align: center;
 
           p#appName {
-            font-size: large;
+            font-size: x-large;
             line-height: 0;
           }
 
